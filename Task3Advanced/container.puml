@@ -1,0 +1,67 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Целевая архитектура «Будущее 2.0» (горизонт 3 года) — уровень контейнеров
+
+Person(user, "Бизнес-пользователь", "Сотрудник компании из любого домена")
+
+System_Ext(medical_ui, "Интерфейс врача", "Собирает медицинские данные")
+System_Ext(equipment, "Медицинское оборудование", "Генерирует снимки и результаты исследований")
+System_Ext(external_finance, "Внешние финансовые системы", "Платёжные шлюзы, партнёры")
+
+System_Boundary(cloud, "Облачная инфраструктура «Будущее 2.0»") {
+    Container(iam, "Единый IAM", "Keycloak / OAuth2", "Аутентификация и авторизация всех пользователей")
+
+    Container(event_bus, "Центральная событийная шина", "Apache Kafka", "Асинхронный обмен событиями между доменами")
+
+    Container(data_portal, "Портал самообслуживания", "React + Node.js", "Конструирование и просмотр отчётов, витрина данных")
+    Container(lakehouse, "Data Lakehouse", "Delta Lake + Spark", "Единое аналитическое хранилище (без медицинских карт)")
+
+    Container(governance, "Data Governance", "Apache Atlas / Collibra", "Каталог схем, качество данных, lineage")
+
+    Container(fintech_app, "Финтех-приложения", "Golang/Java", "Кредиты, счета, платежи")
+    ContainerDb(fintech_db, "Финтех БД", "PostgreSQL/CockroachDB", "Транзакционные финансовые данные")
+
+    Container(clinic_app, "Клинические сервисы", "Java/Kotlin", "Управление пациентами, расписание, инвентаризация")
+    ContainerDb(clinic_db, "Клиническая БД", "PostgreSQL", "Операционные данные клиник (без мед.карт)")
+
+    Container(ai_app, "ИИ-сервисы", "Python + MLflow", "Диагностика, анализ изображений")
+    ContainerDb(ai_db, "Хранилище ИИ", "MinIO / S3 + PostgreSQL", "Снимки, модели, результаты обработки")
+
+    Container(hr_inv_app, "HR и Инвентаризация", "SaaS / Odoo", "Управление персоналом, оснащением")
+    ContainerDb(hr_inv_db, "HR / Инвентаризация БД", "PostgreSQL", "Данные по сотрудникам и материальным запасам")
+}
+
+' Взаимодействия
+Rel(user, data_portal, "Создаёт и просматривает отчёты", "HTTPS")
+Rel(data_portal, iam, "Проверяет права доступа", "OIDC")
+Rel(data_portal, lakehouse, "Запрашивает данные для отчётов", "JDBC/Spark SQL")
+Rel(data_portal, governance, "Получает метаданные и схемы", "REST")
+
+Rel(lakehouse, governance, "Регистрирует схемы, сообщает о качестве", "Kafka/REST")
+
+' Событийный поток из доменов в Data Lakehouse
+Rel(fintech_app, event_bus, "Публикует события (транзакции, счета)", "Kafka")
+Rel(clinic_app, event_bus, "Публикует события (записи, пациенты)", "Kafka")
+Rel(ai_app, event_bus, "Публикует события (результаты ИИ)", "Kafka")
+Rel(hr_inv_app, event_bus, "Публикует события (изменения персонала, инвентаря)", "Kafka")
+
+Rel(event_bus, lakehouse, "Потоковая загрузка и батч-слои", "Kafka Connect/Spark Streaming")
+
+' Критический контур медицинских данных остаётся изолированным от Lakehouse
+Rel(medical_ui, ai_app, "Отправляет снимки и клинические данные", "DICOM/HL7 FHIR")
+Rel(equipment, ai_app, "Поставляет результаты диагностики", "DICOM")
+Rel(ai_app, ai_db, "Сохраняет и читает медицинские данные", "S3/DB")
+
+' Внешние финансовые интеграции
+Rel(external_finance, fintech_app, "Платёжные поручения, выписки", "ISO 20022 / REST")
+Rel(fintech_app, fintech_db, "Чтение/запись", "SQL")
+
+Rel(clinic_app, clinic_db, "Чтение/запись", "SQL")
+Rel(hr_inv_app, hr_inv_db, "Чтение/запись", "SQL")
+
+' Взаимодействие приложений с шиной для реактивных сценариев
+Rel(fintech_app, event_bus, "Подписывается на события других доменов", "Kafka")
+Rel(clinic_app, event_bus, "Подписывается", "Kafka")
+Rel(ai_app, event_bus, "Подписывается", "Kafka")
+@enduml

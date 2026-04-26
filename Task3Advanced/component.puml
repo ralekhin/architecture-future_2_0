@@ -1,0 +1,32 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Портал самообслуживания «Будущее 2.0» — уровень компонентов
+
+Container_Boundary(data_portal, "Портал самообслуживания") {
+    Component(web_ui, "Web-интерфейс", "React, TypeScript", "Предоставляет пользователю конструктор отчётов и дашборды")
+    Component(api_gateway, "API Gateway", "Kong / Spring Cloud Gateway", "Маршрутизация, throttling, аутентификация")
+    Component(report_service, "Report Service", "Java + Spring Boot", "Создание, планирование и выполнение отчётов")
+    Component(query_engine, "Query Engine", "Trino / Presto", "Распределённый SQL-движок поверх Lakehouse")
+    Component(metadata_service, "Metadata Service", "Python / FastAPI", "Предоставляет каталог доступных полей и срезов через Governance API")
+    Component(auth_adapter, "Auth Adapter", "Go", "Проверяет токены и запрашивает разрешения из IAM")
+    ComponentDb(analytics_db, "Analytics Cache DB", "ClickHouse / Redis", "Кэш часто запрашиваемых отчётов и агрегатов")
+}
+
+Container_Ext(lakehouse, "Data Lakehouse", "Delta Lake + Spark")
+Container_Ext(governance, "Data Governance", "Atlas / Collibra")
+Container_Ext(iam, "Единый IAM", "Keycloak")
+
+Rel(web_ui, api_gateway, "Запросы отчётов, конфигурации", "HTTPS/JSON")
+Rel(api_gateway, auth_adapter, "Аутентификация и авторизация", "gRPC")
+Rel(auth_adapter, iam, "Проверка токенов, запрос разрешений", "OIDC / SCIM")
+
+Rel(api_gateway, report_service, "Маршрутизация к сервису отчётов", "HTTPS/JSON")
+Rel(report_service, metadata_service, "Получение метаданных и схем", "REST")
+Rel(metadata_service, governance, "Кэширование и синхронизация каталога схем", "Kafka / REST")
+
+Rel(report_service, query_engine, "Выполнение SQL-запросов для отчётов", "JDBC")
+Rel(query_engine, lakehouse, "Чтение данных из Delta Lake", "S3 / HDFS")
+
+Rel(report_service, analytics_db, "Сохранение и чтение кэша отчётов", "SQL")
+@enduml
