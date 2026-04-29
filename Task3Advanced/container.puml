@@ -13,6 +13,9 @@ System_Boundary(cloud, "Облачная инфраструктура «Буду
     Container(iam, "Единый IAM", "Keycloak / OAuth2", "Аутентификация и авторизация всех пользователей")
 
     Container(event_bus, "Центральная событийная шина", "Apache Kafka", "Асинхронный обмен событиями между доменами")
+    Container(schema_registry, "Schema Registry", "Apicurio / Confluent", "Управление и валидация схем событий (Apache Avro)")
+    Container(process_manager, "Process Manager", "Camunda", "Оркестрация долгоживущих бизнес-процессов (Saga, компенсации)")
+    Container(kafka_connect, "Kafka Connect Cluster", "Apache Kafka Connect", "Интеграционные коннекторы для подключения внешних систем и загрузки в Lakehouse")
 
     Container(data_portal, "Портал самообслуживания", "React + Node.js", "Конструирование и просмотр отчётов, витрина данных")
     Container(lakehouse, "Data Lakehouse", "Delta Lake + Spark", "Единое аналитическое хранилище (без медицинских карт)")
@@ -40,13 +43,32 @@ Rel(data_portal, governance, "Получает метаданные и схем�
 
 Rel(lakehouse, governance, "Регистрирует схемы, сообщает о качестве", "Kafka/REST")
 
-' Событийный поток из доменов в Data Lakehouse
+' Шина и валидация
+Rel(fintech_app, schema_registry, "Регистрирует и проверяет схемы Avro", "REST")
+Rel(clinic_app, schema_registry, "Регистрирует и проверяет схемы Avro", "REST")
+Rel(ai_app, schema_registry, "Регистрирует и проверяет схемы Avro", "REST")
+Rel(hr_inv_app, schema_registry, "Регистрирует и проверяет схемы Avro", "REST")
+
+' Публикация событий в шину
 Rel(fintech_app, event_bus, "Публикует события (транзакции, счета)", "Kafka")
 Rel(clinic_app, event_bus, "Публикует события (записи, пациенты)", "Kafka")
 Rel(ai_app, event_bus, "Публикует события (результаты ИИ)", "Kafka")
 Rel(hr_inv_app, event_bus, "Публикует события (изменения персонала, инвентаря)", "Kafka")
 
-Rel(event_bus, lakehouse, "Потоковая загрузка и батч-слои", "Kafka Connect/Spark Streaming")
+' Подписки доменов на события
+Rel(event_bus, fintech_app, "Подписывается на события (кредитные решения)", "Kafka")
+Rel(event_bus, clinic_app, "Подписывается на события (обновления пациентов)", "Kafka")
+Rel(event_bus, ai_app, "Подписывается на события (новые исследования)", "Kafka")
+Rel(event_bus, hr_inv_app, "Подписывается на события (изменения статусов)", "Kafka")
+
+' Оркестрация
+Rel(process_manager, event_bus, "Подписывается на события, публикует команды", "Kafka")
+Rel(process_manager, fintech_app, "Инициирует шаги процесса (кредитный конвейер)", "REST/gRPC")
+Rel(process_manager, clinic_app, "Координирует медицинские процессы", "REST/gRPC")
+
+' Интеграционные адаптеры (Kafka Connect)
+Rel(event_bus, kafka_connect, "Публикует события для загрузки", "Kafka")
+Rel(kafka_connect, lakehouse, "Записывает данные (sink-коннекторы)", "S3/Delta")
 
 ' Критический контур медицинских данных остаётся изолированным от Lakehouse
 Rel(medical_ui, ai_app, "Отправляет снимки и клинические данные", "DICOM/HL7 FHIR")
@@ -59,9 +81,4 @@ Rel(fintech_app, fintech_db, "Чтение/запись", "SQL")
 
 Rel(clinic_app, clinic_db, "Чтение/запись", "SQL")
 Rel(hr_inv_app, hr_inv_db, "Чтение/запись", "SQL")
-
-' Взаимодействие приложений с шиной для реактивных сценариев
-Rel(fintech_app, event_bus, "Подписывается на события других доменов", "Kafka")
-Rel(clinic_app, event_bus, "Подписывается", "Kafka")
-Rel(ai_app, event_bus, "Подписывается", "Kafka")
 @enduml
